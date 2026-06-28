@@ -8,6 +8,12 @@ This is a fork of [SzczepanLeon/esphome-components](https://github.com/SzczepanL
 |---|---|
 | [`uvr16x2_can`](#uvr16x2_can) | Technische Alternative UVR16x2 heating controller via CAN bus |
 
+**Changes to existing components:**
+
+| Component | Change |
+|---|---|
+| `wmbus_common` | Added `driver_kamwater.cc` — Kamstrup water meter driver |
+
 > **CC1101 support:** [version 4](https://github.com/SzczepanLeon/esphome-components/tree/version_4) · [version 3](https://github.com/SzczepanLeon/esphome-components/tree/version_3) · [version 2](https://github.com/SzczepanLeon/esphome-components/tree/version_2)
 
 ---
@@ -253,5 +259,19 @@ uvr16x2_can:
 ```
 
 See [`docs/uvr16x2_can/PROTOCOL.md`](docs/uvr16x2_can/PROTOCOL.md) for detailed reverse-engineering notes on the CAN protocol, and [`docs/uvr16x2_can/TODO.md`](docs/uvr16x2_can/TODO.md) for open issues and roadmap.
+
+---
+
+## wmbus_common — kamwater driver
+
+Added `driver_kamwater.cc` from wmbusmeters upstream for Kamstrup cold/warm water meters (kamwater driver). Works for both wireless wM-Bus (T1/C1 mode) and wired M-Bus.
+
+To use:
+
+```yaml
+wmbus_common:
+  drivers:
+    - kamwater
+```
 
 ---
