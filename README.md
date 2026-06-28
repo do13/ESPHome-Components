@@ -12,7 +12,7 @@ This is a fork of [SzczepanLeon/esphome-components](https://github.com/SzczepanL
 
 | Component | Change |
 |---|---|
-| `wmbus_common` | Added `driver_kamwater.cc` — Kamstrup water meter driver |
+| `wmbus_common` | Added `driver_kamwater.cc` — kamwater driver with compact frame D436 fix |
 
 > **CC1101 support:** [version 4](https://github.com/SzczepanLeon/esphome-components/tree/version_4) · [version 3](https://github.com/SzczepanLeon/esphome-components/tree/version_3) · [version 2](https://github.com/SzczepanLeon/esphome-components/tree/version_2)
 
@@ -264,9 +264,9 @@ See [`docs/uvr16x2_can/PROTOCOL.md`](docs/uvr16x2_can/PROTOCOL.md) for detailed 
 
 ## wmbus_common — kamwater driver
 
-Added `driver_kamwater.cc` from wmbusmeters upstream for Kamstrup cold/warm water meters (kamwater driver). Works for both wireless wM-Bus (T1/C1 mode) and wired M-Bus.
+Added `driver_kamwater.cc` from wmbusmeters upstream with an applied fix for compact frame type D436 (frame parsing regression introduced in wmbusmeters 1.18). The fix is applied directly in `wmbus.cc` (`findFormatBytesFromKnownMeterSignatures()`).
 
-To use:
+To use the kamwater driver, declare it in `wmbus_common`:
 
 ```yaml
 wmbus_common:

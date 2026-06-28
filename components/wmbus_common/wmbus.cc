@@ -4674,6 +4674,11 @@ bool Telegram::findFormatBytesFromKnownMeterSignatures(
   } else if (format_signature == 0x7c0e) {
     hex2bin("02FF200413523B", format_bytes);
     debug("(wmbus) using hard coded format for hash 7c0e\n");
+  } else if (format_signature == 0x36d4) {
+    // KAW Kamstrup cold water meter (version 0x3A, type 0x16)
+    // Compact frame bytes d4 36 → format_signature = ecrc1<<8|ecrc0 = 0x36d4
+    hex2bin("02FF2004134413426C523B615B616751678101E7FF0F06FF1B", format_bytes);
+    debug("(wmbus) using hard coded format for hash 36d4 (kamwater compact)\n");
   } else {
     ok = false;
   }
