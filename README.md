@@ -1,249 +1,257 @@
-Version 5 based on Kuba's dirty [fork](https://github.com/IoTLabs-pl/esphome-components).
+# ESPHome Components — Fork of SzczepanLeon/esphome-components
 
-> **_NOTE:_**  Component with CC1101 support is here:
-[version 4](https://github.com/SzczepanLeon/esphome-components/tree/version_4)
-[version 3](https://github.com/SzczepanLeon/esphome-components/tree/version_3)
-[version 2](https://github.com/SzczepanLeon/esphome-components/tree/version_2)
+This is a fork of [SzczepanLeon/esphome-components](https://github.com/SzczepanLeon/esphome-components) (version 5, based on Kuba's [IoTLabs-pl fork](https://github.com/IoTLabs-pl/esphome-components)).
 
+**Added components:**
 
-# TODO:
-- Prepare packages for ready made boards (like UltimateReader) with displays, leds etc.
-- Aggresive cleanup of wmbusmeters classes/structs
-- Refactor traces/logs
+| Component | Description |
+|---|---|
+| [`uvr16x2_can`](#uvr16x2_can) | Technische Alternative UVR16x2 heating controller via CAN bus |
 
-# DONE:
-- Add configurable frequency for CC1101 (300–928 MHz, default 868.95 MHz)
-- Add CC1101 support with FIFO overflow handling and errata workaround
-- Add support for SX1262 (with limited frame length)
-- Reuse CRCs and frame parsers from wmbusmeters
-- Refactor 3out6 decoder
-- Migrate to esp-idf and drop Arduino!
-- Add support for SX1276
-- Run receiver in separate task
-- Drop all non wmbus related components from rf code part
-- Allow to specify ASCII decription key
-- Divide codebase to separate components (radio for radio communication, meter for meters (on which sensor may subscribe) and common for wmbusmeters code)
-- Add triggers:
-  - Radio->on packet (allow to blink on frame/telegram)
-  - Meter->on telegram (allow e.g. to send whole telegram to MQTT)
-- Re-pull of wmbusmeters code from upstream
-- Reimplement TCP and UCP senders. Should be classes with common interface to use as action under Radio->on packet trigger
-- Reimplement HEX and RTLWMBUS formatter to use as parameter of TCP/UDP action
+> **CC1101 support:** [version 4](https://github.com/SzczepanLeon/esphome-components/tree/version_4) · [version 3](https://github.com/SzczepanLeon/esphome-components/tree/version_3) · [version 2](https://github.com/SzczepanLeon/esphome-components/tree/version_2)
 
+---
 
-# Usage example:
+## uvr16x2_can
+
+Decodes analog and digital network variables from a **Technische Alternative UVR16x2** heating controller via CAN bus. Exposes all configured channels as native ESPHome `sensor` and `binary_sensor` entities, visible in Home Assistant.
+
+> **Status:** Working, tested on LilyGo T-Connect Pro V1.1 (ESP32-S3) with UVR16x2 at 50 kbps.
+
+**Dependencies:** [`canbus`](https://esphome.io/components/canbus/)
+
+### How it works
+
+- **CAN network variables (MPDO):** ESP32 waits for the UVR16x2 operational heartbeat (`0x701`), then sends an MPDO request on `0x481`. The UVR16x2 responds with a burst of channel data frames on `0x1C1`. Repeats every `mpdo_interval` seconds.
+- **SDO reads:** Physical inputs, DL-Bus sensors and outputs are read directly via CANopen SDO (`0x601`/`0x581`) every `sdo_poll_interval` seconds — independent of any CMI connection.
+- **Discovery:** A button press scans all 36 slots (16 inputs + 4 DL-Bus + 16 outputs) and publishes three JSON text sensors listing all found values. Use this to identify what to add to your YAML.
+
+**Important:** The UVR16x2 sends **one burst of channel data per MPDO request**, then goes silent. There is no autonomous continuous broadcasting — `mpdo_interval` controls the effective update rate. Without a CMI or this component sending the request, the UVR16x2 broadcasts nothing (only its NMT heartbeat on `0x701`).
+
+### CAN bus layout (COB-IDs for Node ID 1)
+
+| COB-ID | Type | Content |
+|---|---|---|
+| `0x181` | TPDO | Digital outputs 1–32 (1 bit per output) |
+| `0x1C1` | TPDO | Analog channel data + unit codes (see below) |
+| `0x481` | MPDO | Request sent by this component to trigger data burst |
+| `0x581` | SSDO1 | Server → Client (SDO responses from UVR16x2) |
+| `0x601` | SSDO1 | Client → Server (SDO requests from this component) |
+| `0x701` | NMT | Heartbeat: 1-byte state + 8-byte TA proprietary frame |
+
+Data frame format on `0x1C1`:
+```
+Byte 0: 0x02
+Byte 1: channel index (0-based; channel N = index N-1)
+Byte 2: TA unit code
+Byte 3: 0x00
+Byte 4-5: signed int16 little-endian (raw value)
+Byte 6-7: 0x00
+```
+
+### Installation
+
 ```yaml
-esphome:
-  name: wmbus
-  friendly_name: WMBus
-  platformio_options:
-    upload_speed: 921600
-
 external_components:
-  - source: github://SzczepanLeon/esphome-components@main
-
-esp32:
-  board: heltec_wifi_lora_32_V2
-  flash_size: 8MB
-  framework:
-    type: esp-idf
-  
-logger:
-  id: component_logger
-  level: DEBUG
-  baud_rate: 115200
-
-wifi:
-  networks:
-    - ssid: !secret wifi_ssid
-      password: !secret wifi_password
-
-api:
-
-web_server:
-  version: 3 
-
-time:
-  - platform: homeassistant
-
-spi:
-  clk_pin:
-    number: GPIO5
-    ignore_strapping_warning: true
-  mosi_pin: GPIO27
-  miso_pin: GPIO19
-
-socket_transmitter:
-  id: my_socket
-  ip_address: 192.168.1.1
-  port: 3333
-  protocol: TCP
-
-mqtt:
-  broker: test.mosquitto.org
-  port: 1883
-  client_id: some_client_id
-
-wmbus_radio:
-  radio_type: SX1276
-  cs_pin: GPIO18
-  reset_pin: GPIO14
-  irq_pin: GPIO35
-  on_frame:
-    - then:
-        - logger.log:
-            format: "RSSI: %ddBm T: %s (%d)"
-            args: [ frame->rssi(), frame->as_hex().c_str(), frame->data().size() ]
-    - then:
-        - repeat:
-            count: 3
-            then:
-              - output.turn_on: status_led
-              - delay: 100ms
-              - output.turn_off: status_led
-              - delay: 100ms
-    - mark_as_handled: True
-      then:
-        - mqtt.publish:
-            topic: wmbus-test/telegram_rtl
-            payload: !lambda return frame->as_rtlwmbus();
-    - mark_as_handled: True
-      then:
-        - socket_transmitter.send:
-            data: !lambda return frame->as_hex();
-
-wmbus_meter:
-  - id: electricity_meter
-    meter_id: 0x0101010101
-    type: amiplus
-    key: 00000000000000000000000000000000
-    mode: 
-      - T1
-      - C1
-  - id: heat_meter
-    meter_id: 12321
-    type: hydrocalm3
-    on_telegram:
-      then:
-        - wmbus_meter.send_telegram_with_mqtt:
-            topic: wmbus-test/telegram
-
-output:
-  - platform: gpio
-    id: vext_output
-    pin: GPIO21
-  - platform: gpio
-    id: oled_reset
-    pin: GPIO16
-    inverted: True
-  - platform: gpio
-    id: status_led
-    pin: GPIO25
-
-sensor:
-  - platform: wmbus_meter
-    parent_id: heat_meter
-    field: total_heating_kwh
-    device_class: energy
-    name: Zużycie energii cieplnej
-    accuracy_decimals: 4
-    state_class: total_increasing
-
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: current_power_consumption_kw
-    name: Moc aktualna
-    accuracy_decimals: 0
-    device_class: power
-    unit_of_measurement: W
-    state_class: measurement
-    filters:
-      - multiply: 1000
-
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: total_energy_consumption_kwh
-    name: Zużycie energii
-    accuracy_decimals: 3
-    device_class: energy
-    state_class: total_increasing
-
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: rssi_dbm
-    name: Electricity Meter RSSI
-
-text_sensor:
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: timestamp
-    name: Electricity Meter timestamp
-
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: timestamp_zulu
-    name: Electricity Meter timestamp zulu
-
-  - platform: wmbus_meter
-    parent_id: electricity_meter
-    field: current_alarms
-    name: Electricity Meter alarms
+  - source: github://YOUR_FORK/esphome-components@main
+    components: [uvr16x2_can]
 ```
 
-## Radio Configuration
-
-### CC1101
-For CC1101 radio, configure the SPI bus and specify the chip select and IRQ (GDO0) pins. The CC1101 has no hardware reset pin — it uses a software reset (SRES strobe) automatically. See [ESP32-C3_SuperMini_CC1101.yaml](ESP32-C3_SuperMini_CC1101.yaml) for a complete working example.
+### Configuration reference
 
 ```yaml
-spi:
-  clk_pin: GPIO5
-  mosi_pin: GPIO6
-  miso_pin: GPIO7
+uvr16x2_can:
+  id: uvr_can
+  canbus_id: can_bus
+  node_id: 1            # UVR16x2 CAN node ID (default: 1)
+  cmi_id: 56            # CMI node ID for heartbeat monitoring (default: 56)
+  update_interval: 10s  # Interval for connected-sensors + data_age (default: 10s)
+  cmi_timeout: 30       # Seconds without CMI heartbeat → cmi_connected = false
+  node1_timeout: 30     # Seconds without UVR16x2 heartbeat → node1_connected = false
+  mpdo_interval: 30     # MPDO re-request interval in seconds (default: 30)
+  sdo_poll_interval: 60 # SDO poll cycle in seconds (default: 60)
+  debug: false          # true = log all CAN frames (requires logger: level: DEBUG)
+  sdo_sniff: false      # true = decode SDO traffic visible on bus (e.g. from CMI)
 
-wmbus_radio:
-  radio_type: CC1101
-  cs_pin: GPIO4
-  irq_pin: GPIO3
-  frequency: 868.95MHz   # Optional. Range: 300–928 MHz. Default: 868.95 MHz
+  # ── Discovery (button-triggered) ──────────────────────────────────────────
+  # Press the discovery button → scans 36 slots → JSON published to text_sensors
+  discovery_inputs: true    # {"1":"59.5C","2":"48.8C",...}
+  discovery_dl_bus: true    # {"1":"24.8C","2":"24.3C"}
+  discovery_outputs: true   # {"1":"EIN","2":"AUS",...}
+
+  # ── Publish-on-change for CAN channels ───────────────────────────────────
+  # By default every received value is published. Use these to reduce HA noise:
+  channel_delta: 0.5      # only publish if value changed by ≥ 0.5 (unit depends on sensor)
+  channel_heartbeat: 300  # always publish at least every 300s even without change
+  # (for SDO sensors use ESPHome's built-in filters: - delta: 0.1 / - heartbeat: 600s)
+
+  # ── CAN network variable channels (from UVR16x2 program) ─────────────────
+  # Always declare unit_of_measurement explicitly — ESPHome does not auto-assign
+  # units from device_class. Without it HA statistics record an empty unit.
+  channels:
+    - channel: 1
+      name: "UVR T.Kollektor"
+      unit_of_measurement: "°C"
+      device_class: temperature
+    - channel: 14
+      name: "UVR Energie Solar"
+      unit_of_measurement: "kWh"
+      device_class: energy
+      state_class: total_increasing
+
+  digital_channels:
+    - channel: 1
+      name: "UVR Digital Out 1"
+
+  # ── Physical inputs via SDO (idx=0x2050) ──────────────────────────────────
+  physical_inputs:
+    - input: 1
+      name: "UVR T.Kollektor"
+      device_class: temperature
+
+  # ── DL-Bus sensors via SDO (idx=0x2150) ───────────────────────────────────
+  dl_bus:
+    - bus: 1
+      name: "UVR DL-Bus 1"
+      device_class: temperature
+
+  # ── Outputs via SDO (idx=0x20D0) ──────────────────────────────────────────
+  outputs:
+    - output: 1
+      name: "UVR Solarpumpe"
+      accuracy_decimals: 0
+
+  # ── Diagnostic sensors ────────────────────────────────────────────────────
+  node_frames: true       # Heartbeat counter (device alive?)
+  channel_updates: true   # Decoded CAN frames counter
+  data_age: true          # Seconds since last channel update (>30s = problem)
+  node1_connected: true   # UVR16x2 heartbeat within node1_timeout
+  cmi_connected: true     # CMI heartbeat within cmi_timeout
+  last_node_frame: true   # Last 8-byte hex from 0x701 (debug)
 ```
 
-| Option | Required | Default | Description |
+### Discovery workflow
+
+1. Flash with `discovery_inputs/dl_bus/outputs: true` and empty `channels`/`physical_inputs`
+2. Add a discovery button to your YAML:
+   ```yaml
+   button:
+     - platform: template
+       name: "UVR Discovery neu starten"
+       icon: mdi:magnify-scan
+       on_press:
+         lambda: id(uvr_can).restart_discovery();
+   ```
+3. Press the button → wait ~10 s → three diagnostic text sensors fill with JSON:
+   ```
+   UVR Discovery Inputs:  {"1":"59.5C","2":"48.8C","4":"26.3C"}
+   UVR Discovery DL-Bus:  {"1":"24.8C","2":"24.3C"}
+   UVR Discovery Outputs: {"1":"EIN","2":"AUS","3":"AUS"}
+   ```
+4. Identify the slots you need, add them to `channels`/`physical_inputs`/`dl_bus`/`outputs`
+5. Reflash → sensors appear in HA
+
+### Unit scaling — complete TA unit code table
+
+| TA Code | Unit | Scaling | Notes |
 |---|---|---|---|
-| `radio_type` | yes | — | Must be `CC1101` |
-| `cs_pin` | yes | — | SPI chip select pin |
-| `irq_pin` | yes | — | Interrupt pin (GDO0) |
-| `frequency` | no | `868.95MHz` | Operating frequency, 300–928 MHz |
+| 0 | — | ×1 | Dimensionless |
+| 1 | °C | ÷10 | Temperature |
+| 2 | W/m² | ÷10 | Solar irradiance |
+| 3 | l/h | ×1 | Flow rate |
+| 4 | s | ×1 | Seconds |
+| 5 | min | ×1 | Minutes |
+| 7 | K | ÷10 | Temperature difference |
+| 8 | % | ÷10 | Relative humidity / position |
+| 10 | kW | ÷100 | Power (*) |
+| 11 | kWh | ÷10 | Energy |
+| 12 | MWh | ÷10 | Energy |
+| 13 | V | ×1 | Voltage |
+| 14 | mA | ×1 | Current |
+| 15 | h | ×1 | Hours |
+| 16 | d | ×1 | Days |
+| 19 | l | ×1 | Volume |
+| 20 | km/h | ×1 | Wind speed |
+| 22 | l/min | ×1 | Flow rate |
+| 23 | bar | ×1 | Pressure |
+| 43/44 | digital | — | 0 = OFF, 1 = ON |
 
-Tested on ESP32-C3 Super Mini + CC1101 v2.0 (E07-M1101D-SMA) blue board.
+> (*) kW scaling (÷100) is based on CMI display showing 2 decimal places. Solar power was 0 W during all test captures — **this remains unverified with a non-zero reading**.
 
-### SX1276
-For SX1276 radio you need to configure SPI instance as usual in ESPHome and additionally specify reset pin and IRQ pin (as DIO1). Interrupts are triggered on non empty FIFO.
+### Known limitations
 
-### SX1262
-For SX1262 radio, the configuration is similar but with additional options:
+| # | Issue | Workaround |
+|---|---|---|
+| 1 | **Analog output % value:** `idx=0x20D0` returns relay state (EIN/AUS = 1/0), not the actual PWM percentage. CMI shows 30% while component reports `1.0`. Correct SDO index is likely `0x5800` but sub-index mapping is unconfirmed. | Use `sdo_sniff: true` with CMI active to identify the correct index. |
+| 2 | **kW scaling unverified:** Unit code 10 uses ÷100 (assumed). | Verify on a sunny day with non-zero solar power. |
+| 3 | **Silent UVR16x2 reboot:** If the UVR16x2 reboots, the component re-sends the MPDO request on the next `mpdo_interval` tick but not immediately. The `node1_connected` binary sensor will briefly go `false`. | Reduce `mpdo_interval` and `node1_timeout` if fast recovery is needed. |
+| 4 | **ESPHome native API string limit (~255 bytes):** A single discovery JSON for all 36 slots exceeds this limit. Fixed by splitting into three separate text sensors. Unit labels use ASCII (`C` not `°C`) as additional precaution. | Already handled — no user action needed. |
+
+### Full example — LilyGo T-Connect Pro V1.1 (ESP32-S3)
 
 ```yaml
-wmbus_radio:
-  radio_type: SX1262
-  cs_pin: GPIO23
-  reset_pin: GPIO4
-  irq_pin: GPIO7
-  busy_pin: GPIO19           # Optional but recommended for proper timing
-  rx_gain: BOOSTED           # BOOSTED (default) or POWER_SAVING
-  rf_switch: false           # Set to true if DIO2 controls RF switch
-  has_tcxo: true             # By default, DIO3 controls an external TCXO
+external_components:
+  - source: {type: local, path: components}
+    components: [uvr16x2_can]
+
+switch:
+  - platform: gpio
+    pin: GPIO10
+    restore_mode: ALWAYS_ON
+    internal: true          # CAN transceiver power enable
+
+canbus:
+  - platform: esp32_can
+    id: can_bus
+    tx_pin: GPIO6
+    rx_pin: GPIO7
+    bit_rate: 50kbps
+    can_id: 0x015
+
+button:
+  - platform: template
+    name: "UVR Discovery neu starten"
+    icon: mdi:magnify-scan
+    on_press:
+      lambda: id(uvr_can).restart_discovery();
+
+uvr16x2_can:
+  id: uvr_can
+  canbus_id: can_bus
+  node_id: 1
+  cmi_id: 56
+  mpdo_interval: 30
+  sdo_poll_interval: 60
+  discovery_inputs: true
+  discovery_dl_bus: true
+  discovery_outputs: true
+
+  channels:
+    - {channel: 1,  name: "UVR T.Kollektor",       unit_of_measurement: "°C",  device_class: temperature}
+    - {channel: 2,  name: "UVR T.Speicher oben",   unit_of_measurement: "°C",  device_class: temperature}
+    - {channel: 13, name: "UVR Leistung Solar",     unit_of_measurement: "kW",  device_class: power, accuracy_decimals: 2}
+    - {channel: 14, name: "UVR Energie Solar",      unit_of_measurement: "kWh", device_class: energy, state_class: total_increasing}
+    - {channel: 19, name: "UVR Energie Warmwasser", unit_of_measurement: "kWh", device_class: energy, state_class: total_increasing}
+    - {channel: 20, name: "UVR Warmwasser Gesamt",  unit_of_measurement: "L",   device_class: water,  state_class: total_increasing, accuracy_decimals: 0}
+
+  physical_inputs:
+    - {input: 1, name: "UVR Eingang 1", device_class: temperature}
+    - {input: 2, name: "UVR Eingang 2", device_class: temperature}
+
+  dl_bus:
+    - {bus: 1, name: "UVR DL-Bus 1", device_class: temperature}
+    - {bus: 2, name: "UVR DL-Bus 2", device_class: temperature}
+
+  outputs:
+    - {output: 1, name: "UVR Ausgang 1", accuracy_decimals: 0}
+
+  node_frames: true
+  channel_updates: true
+  data_age: true
+  node1_connected: true
+  cmi_connected: true
 ```
 
-**SX1262-specific options:**
-- `busy_pin`: Optional GPIO for BUSY signal. Recommended for reliable operation.
-- `rx_gain`: RX gain mode - `BOOSTED` (better sensitivity, default) or `POWER_SAVING` (lower power)
-- `rf_switch`: Set to `true` if your board uses DIO2 to control the RF switch
-- `has_tcxo`: Set to `false` if your borad does not use DIO3 for control of an external TCXO
+See [`docs/uvr16x2_can/PROTOCOL.md`](docs/uvr16x2_can/PROTOCOL.md) for detailed reverse-engineering notes on the CAN protocol, and [`docs/uvr16x2_can/TODO.md`](docs/uvr16x2_can/TODO.md) for open issues and roadmap.
 
-Tested on M5Stack Stamp C6LoRa (ESP32-C6). 
-
-In order to pull latest wmbusmeters code run:
-```bash
-git subtree pull --prefix components/wmbus_common https://github.com/wmbusmeters/wmbusmeters.git <REF> --squash
-```
+---
