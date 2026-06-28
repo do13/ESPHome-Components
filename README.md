@@ -7,6 +7,7 @@ This is a fork of [SzczepanLeon/esphome-components](https://github.com/SzczepanL
 | Component | Description |
 |---|---|
 | [`uvr16x2_can`](#uvr16x2_can) | Technische Alternative UVR16x2 heating controller via CAN bus |
+| [`mbus`](#mbus) | Wired M-Bus (EN 13757) reader for heat meters and other M-Bus devices |
 
 **Changes to existing components:**
 
@@ -262,6 +263,98 @@ See [`docs/uvr16x2_can/PROTOCOL.md`](docs/uvr16x2_can/PROTOCOL.md) for detailed 
 
 ---
 
+## mbus
+
+Reads wired **M-Bus (EN 13757)** devices (heat meters, water meters, gas meters, etc.) via a UART-connected M-Bus master adapter. Uses the [wmbusmeters](https://github.com/wmbusmeters/wmbusmeters) driver library from `wmbus_common` for frame decoding — same drivers, wired instead of wireless.
+
+> **Status:** Working, tested on LilyGo T-Connect Pro V1.1 (ESP32-S3) with EFE-33755096 heat meter via GPIO4/GPIO5 (UART1) at 2400 baud.
+
+**Dependencies:** [`uart`](https://esphome.io/components/uart/), `wmbus_common`
+
+### Installation
+
+```yaml
+external_components:
+  - source: github://YOUR_FORK/esphome-components@main
+    components: [wmbus_common, mbus]
+```
+
+### Configuration
+
+```yaml
+uart:
+  - id: mbus_uart
+    tx_pin: GPIO4
+    rx_pin: GPIO5
+    baud_rate: 2400
+    data_bits: 8
+    parity: EVEN
+    stop_bits: 1
+
+wmbus_common:
+  drivers:
+    - kamheat      # load only the drivers you need
+
+mbus:
+  id: my_heat_meter
+  uart_id: mbus_uart
+  driver: kamheat                   # wmbusmeters driver name
+  secondary_address: 0x3355079600112233  # optional: filter by device secondary address
+  update_interval: 60s             # poll interval (default: 60s)
+  on_telegram:                     # optional: trigger on every received telegram
+    then:
+      - logger.log: "M-Bus telegram received"
+
+sensor:
+  - platform: mbus
+    mbus_id: my_heat_meter
+    field: total_heating_kwh        # wmbusmeters field name
+    name: "Wärmezähler Energie"
+    device_class: energy
+    state_class: total_increasing
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+
+  - platform: mbus
+    mbus_id: my_heat_meter
+    field: current_power_kw
+    name: "Wärmezähler Leistung"
+    device_class: power
+    unit_of_measurement: kW
+    accuracy_decimals: 3
+
+text_sensor:
+  - platform: mbus
+    mbus_id: my_heat_meter
+    field: timestamp
+    name: "Wärmezähler Zeitstempel"
+```
+
+### Available fields
+
+Field names are defined by the wmbusmeters driver for the specific meter type. Use the driver's documentation or enable debug logging to see all available fields from a telegram. Common fields:
+
+| Field | Unit | Description |
+|---|---|---|
+| `total_heating_kwh` | kWh | Total heat energy |
+| `current_power_kw` | kW | Current power |
+| `flow_temperature_c` | °C | Flow temperature |
+| `return_temperature_c` | °C | Return temperature |
+| `volume_m3` | m³ | Total volume |
+| `timestamp` | — | Meter timestamp (text) |
+
+### Supported drivers
+
+All wmbusmeters drivers included in `wmbus_common` work for M-Bus as well. Declare only the drivers you need in `wmbus_common:` to reduce firmware size. Notable drivers for wired M-Bus use:
+
+- `kamheat` — Kamstrup heat meters (Multical series)
+- `kamwater` — Kamstrup water meters (with compact frame D436 fix, see above)
+- `hydrocalm3` — Hydrocal M3 heat meters
+- `ultraheat` — Landis+Gyr Ultraheat
+- `sensostar` — EFE Sensostar heat meters
+
+---
+
 ## wmbus_common — kamwater driver
 
 Added `driver_kamwater.cc` from wmbusmeters upstream with an applied fix for compact frame type D436 (frame parsing regression introduced in wmbusmeters 1.18). The fix is applied directly in `wmbus.cc` (`findFormatBytesFromKnownMeterSignatures()`).
@@ -275,3 +368,81 @@ wmbus_common:
 ```
 
 ---
+
+## wmbus_radio / wmbus_meter (upstream)
+
+The following components are inherited from [SzczepanLeon/esphome-components](https://github.com/SzczepanLeon/esphome-components) and documented in full detail there.
+
+### Usage example
+
+```yaml
+external_components:
+  - source: github://YOUR_FORK/esphome-components@main
+
+wmbus_radio:
+  radio_type: CC1101   # or SX1276, SX1262
+  cs_pin: GPIO4
+  irq_pin: GPIO3
+
+wmbus_meter:
+  - id: heat_meter
+    meter_id: 12321
+    type: hydrocalm3
+    on_telegram:
+      then:
+        - wmbus_meter.send_telegram_with_mqtt:
+            topic: wmbus/telegram
+
+sensor:
+  - platform: wmbus_meter
+    parent_id: heat_meter
+    field: total_heating_kwh
+    name: "Wärme"
+    device_class: energy
+    state_class: total_increasing
+```
+
+### Radio configuration
+
+#### CC1101
+
+```yaml
+spi:
+  clk_pin: GPIO5
+  mosi_pin: GPIO6
+  miso_pin: GPIO7
+
+wmbus_radio:
+  radio_type: CC1101
+  cs_pin: GPIO4
+  irq_pin: GPIO3
+  frequency: 868.95MHz   # optional, 300–928 MHz, default: 868.95 MHz
+```
+
+Tested on ESP32-C3 Super Mini + CC1101 v2.0 (E07-M1101D-SMA).
+
+#### SX1276
+
+Configure SPI as usual in ESPHome, then specify `reset_pin` and `irq_pin` (DIO1). Interrupts trigger on non-empty FIFO.
+
+#### SX1262
+
+```yaml
+wmbus_radio:
+  radio_type: SX1262
+  cs_pin: GPIO23
+  reset_pin: GPIO4
+  irq_pin: GPIO7
+  busy_pin: GPIO19      # optional but recommended
+  rx_gain: BOOSTED      # BOOSTED (default) or POWER_SAVING
+  rf_switch: false      # true if DIO2 controls RF switch
+  has_tcxo: true        # false if board has no external TCXO on DIO3
+```
+
+Tested on M5Stack Stamp C6LoRa (ESP32-C6).
+
+### Updating wmbusmeters
+
+```bash
+git subtree pull --prefix components/wmbus_common https://github.com/wmbusmeters/wmbusmeters.git <REF> --squash
+```
