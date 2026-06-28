@@ -1,0 +1,320 @@
+substitutions:
+  device_name: tconnect-wmbus-mbus
+  friendly_name: "LilyGo T-Connect Pro"
+
+  # wM-Bus meter IDs and AES keys — fill in your own values
+  wmbus_meter_id: "0x12345678"
+  wmbus_aes_key: "00112233445566778899AABBCCDDEEFF"
+
+  # M-Bus read interval
+  mbus_update_interval: 60s
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  project:
+    name: "LilyGo.T-Connect Pro"
+    version: "1.1"
+
+# ── External Components ────────────────────────────────────────────────────────
+# wmbus_common, mbus: from this fork (add to your local components/ directory)
+# wmbus_meter, wmbus_radio: pulled live from upstream SzczepanLeon/esphome-components
+external_components:
+  - source:
+      type: git
+      url: https://github.com/YOUR_FORK/esphome-components
+      ref: main
+    components: [wmbus_common, mbus]
+  - source: github://SzczepanLeon/esphome-components@main
+    refresh: 1d
+    components: [wmbus_meter, wmbus_radio]
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+# T-Connect Pro has 8 MB PSRAM (octal, ESP32-S3 N16R8).
+# Required for the built-in display; not needed if you skip the display section.
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: INFO
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "${device_name}"
+    password: !secret fallback_ap_password
+
+time:
+  - platform: homeassistant
+    id: ha_time
+
+# ── W5500 Ethernet CS — hold HIGH during boot ─────────────────────────────────
+# The T-Connect Pro shares SPI2 between the SX1262 radio and the W5500 Ethernet
+# chip. Keep W5500 CS (GPIO10) HIGH so it does not interfere with SX1262 init.
+switch:
+  - platform: gpio
+    pin: GPIO10
+    id: w5500_cs_hold
+    restore_mode: ALWAYS_ON
+    name: "W5500 CS"
+    internal: true
+
+# ── SPI Bus (shared: SX1262 radio + W5500 Ethernet) ──────────────────────────
+# T-Connect Pro V1.1 pin mapping
+spi:
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+  miso_pin: GPIO13
+
+# ── wM-Bus Radio: SX1262 ──────────────────────────────────────────────────────
+# T-Connect Pro V1.1: CS=GPIO14, RST=GPIO42, BUSY=GPIO45
+# SX1262 uses a BUSY pin instead of DIO0/DIO1 on SX1276.
+# irq_pin maps to SX1262's DIO1 (packet-done interrupt).
+wmbus_radio:
+  radio_id: sx1262_radio
+  radio_type: SX1262
+  cs_pin: GPIO14
+  reset_pin: GPIO42
+  busy_pin: GPIO45
+  irq_pin: GPIO2       # DIO1 — wire to a free GPIO if not connected on your board
+  frequency: 868.95MHz
+  on_frame:
+    - then:
+        - lambda: |-
+            id(wmbus_frame_count) += 1;
+            id(wmbus_last_frame_ms) = millis();
+
+# ── wM-Bus Common ─────────────────────────────────────────────────────────────
+# List only the drivers you need — each driver adds ~10-20 kB to the firmware.
+wmbus_common:
+  drivers:
+    - kamwater     # Kamstrup cold/warm water meters (T1/C1 mode)
+    # - sensostar  # EFE/Sensostar heat meters (also available via wired M-Bus below)
+
+# ── wM-Bus Meter: Kamstrup water meter ───────────────────────────────────────
+# Replace meter_id and key with your meter's values.
+# mode: T1 for most Kamstrup meters; add C1 if your meter uses both.
+wmbus_meter:
+  - id: water_meter
+    meter_id: ${wmbus_meter_id}
+    type: kamwater
+    key: ${wmbus_aes_key}
+    mode: [T1, C1]
+
+# ── M-Bus UART (wired) ────────────────────────────────────────────────────────
+# T-Connect Pro V1.1: RS232 port → TX=GPIO4, RX=GPIO5
+# Wire to an M-Bus master converter (e.g. Relay MB/MBUS-STICK or similar).
+# Standard M-Bus baud rate for most heat/water meters.
+uart:
+  - id: rs232_uart
+    tx_pin: GPIO4
+    rx_pin: GPIO5
+    baud_rate: 2400
+    data_bits: 8
+    parity: EVEN
+    stop_bits: 1
+
+# ── Wired M-Bus: heat meter (Sensostar / EFE) ─────────────────────────────────
+# Queries a single meter by primary address 0 (wildcard — use when only one
+# meter is on the bus). For multiple meters use explicit primary addresses.
+mbus:
+  uart_id: rs232_uart
+  id: heat_meter
+  driver: sensostar
+  update_interval: ${mbus_update_interval}
+  on_telegram:
+    - then:
+        - lambda: |-
+            id(mbus_frame_count) += 1;
+            id(mbus_last_frame_ms) = millis();
+
+# ── Diagnostics: frame counters ───────────────────────────────────────────────
+globals:
+  - id: wmbus_frame_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: wmbus_last_frame_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: mbus_frame_count
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+  - id: mbus_last_frame_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+# ── Sensors ───────────────────────────────────────────────────────────────────
+sensor:
+  # -- wM-Bus: Kamstrup water meter --
+  - platform: wmbus_meter
+    parent_id: water_meter
+    field: total_m3
+    name: "Water Meter Total"
+    unit_of_measurement: "m³"
+    device_class: water
+    state_class: total_increasing
+    accuracy_decimals: 3
+
+  - platform: wmbus_meter
+    parent_id: water_meter
+    field: target_m3
+    name: "Water Meter Last Month"
+    unit_of_measurement: "m³"
+    device_class: water
+    accuracy_decimals: 3
+
+  - platform: wmbus_meter
+    parent_id: water_meter
+    field: flow_temperature_c
+    name: "Water Temperature"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    entity_category: diagnostic
+
+  - platform: wmbus_meter
+    parent_id: water_meter
+    field: rssi_dbm
+    name: "Water Meter RSSI"
+    unit_of_measurement: "dBm"
+    device_class: signal_strength
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+
+  - platform: template
+    name: "Water Meter Frames"
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    lambda: return id(wmbus_frame_count);
+    update_interval: 60s
+
+  # -- Wired M-Bus: heat meter (Sensostar) --
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "total_kwh"
+    name: "Heat Meter Energy"
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total_increasing
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "total_water_m3"
+    name: "Heat Meter Volume"
+    unit_of_measurement: "m³"
+    device_class: water
+    state_class: total_increasing
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "forward_c"
+    name: "Heat Meter Flow Temp"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "return_c"
+    name: "Heat Meter Return Temp"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "power_kw"
+    name: "Heat Meter Power"
+    unit_of_measurement: "kW"
+    device_class: power
+    state_class: measurement
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "difference_c"
+    name: "Heat Meter Delta T"
+    unit_of_measurement: "°C"
+    state_class: measurement
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "flow_water_m3h"
+    id: heat_meter_flow_m3h
+    name: "Heat Meter Flow Rate"
+    unit_of_measurement: "m³/h"
+    device_class: volume_flow_rate
+    state_class: measurement
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "energy_consumption_at_reporting_date_kwh"
+    name: "Heat Meter Energy Last Month"
+    unit_of_measurement: "kWh"
+    device_class: energy
+    state_class: total
+
+  - platform: template
+    name: "Heat Meter Telegrams"
+    entity_category: diagnostic
+    state_class: total_increasing
+    accuracy_decimals: 0
+    lambda: return id(mbus_frame_count);
+    update_interval: 60s
+
+# ── Binary Sensors: connectivity ──────────────────────────────────────────────
+binary_sensor:
+  - platform: template
+    name: "Water Meter Connected"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      if (id(wmbus_last_frame_ms) == 0) return false;
+      return (uint32_t)(millis() - id(wmbus_last_frame_ms)) < 5400000UL;  # 90 min
+
+  - platform: template
+    name: "Heat Meter Connected"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: |-
+      if (id(mbus_last_frame_ms) == 0) return false;
+      return (uint32_t)(millis() - id(mbus_last_frame_ms)) < 300000UL;  # 5 min
+
+# ── Text Sensors ──────────────────────────────────────────────────────────────
+text_sensor:
+  - platform: wmbus_meter
+    parent_id: water_meter
+    field: target_date
+    name: "Water Meter Target Date"
+    entity_category: diagnostic
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "current_status"
+    name: "Heat Meter Status"
+
+  - platform: mbus
+    mbus_id: heat_meter
+    field: "reporting_date"
+    name: "Heat Meter Reporting Date"

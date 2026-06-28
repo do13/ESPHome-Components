@@ -441,6 +441,14 @@ wmbus_radio:
 
 Tested on M5Stack Stamp C6LoRa (ESP32-C6).
 
+### Combined example — LilyGo T-Connect Pro V1.1 (SX1262 + wired M-Bus)
+
+See [`LilyGo_TConnect_Pro_wmbus_mbus.yaml`](LilyGo_TConnect_Pro_wmbus_mbus.yaml) for a complete working configuration combining:
+
+- **SX1262** wM-Bus radio (Kamstrup water meter, T1/C1 mode)
+- **Wired M-Bus** via RS232 UART (Sensostar heat meter)
+- T-Connect Pro V1.1 pin mapping (SPI: GPIO12/11/13, CS: GPIO14, RST: GPIO42, BUSY: GPIO45, M-Bus: GPIO4/GPIO5)
+
 ### Updating wmbusmeters
 
 ```bash
