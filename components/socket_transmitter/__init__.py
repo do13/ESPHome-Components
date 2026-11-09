@@ -1,7 +1,17 @@
+import inspect
+
 from esphome import config_validation as cv
 from esphome import codegen as cg
 from esphome import automation
 from esphome.const import CONF_ID, CONF_IP_ADDRESS, CONF_PORT, CONF_PROTOCOL, CONF_DATA
+
+# ESPHome >= 2026.3 warns unless register_action() gets synchronous=; older
+# versions do not accept the keyword at all.
+SYNCHRONOUS_ACTION = (
+    {"synchronous": True}
+    if "synchronous" in inspect.signature(automation.register_action).parameters
+    else {}
+)
 
 AUTO_LOAD = ["socket"]
 
@@ -50,7 +60,10 @@ SOCKET_SEND_ACTION_SCHEMA = cv.Schema(
 
 
 @automation.register_action(
-    "socket_transmitter.send", SocketTransmitterSendAction, SOCKET_SEND_ACTION_SCHEMA
+    "socket_transmitter.send",
+    SocketTransmitterSendAction,
+    SOCKET_SEND_ACTION_SCHEMA,
+    **SYNCHRONOUS_ACTION,
 )
 async def socket_transmitter_send_to_code(config, action_id, template_arg, args):
     paren = await cg.get_variable(config[CONF_ID])

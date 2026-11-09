@@ -175,6 +175,7 @@ async def to_code(config):
 with suppress(ImportError):
     from ..socket_transmitter import (
         SOCKET_SEND_ACTION_SCHEMA,
+        SYNCHRONOUS_ACTION,
         SocketTransmitterSendAction,
     )
 
@@ -196,6 +197,7 @@ with suppress(ImportError):
         "wmbus_radio.send_frame_with_socket",
         SocketTransmitterSendAction,
         FRAME_SOCKET_SEND_SCHEMA,
+        **SYNCHRONOUS_ACTION,
     )
     async def send_frame_with_socket_to_code(config, action_id, template_arg, args):
         output_type = {

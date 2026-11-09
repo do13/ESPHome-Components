@@ -1,3 +1,5 @@
+import inspect
+
 import esphome.config_validation as cv
 import esphome.codegen as cg
 from esphome.const import (
@@ -26,6 +28,14 @@ except ImportError:
 
 from ..wmbus_radio import RadioComponent
 from ..wmbus_common import validate_driver
+
+# ESPHome >= 2026.3 warns unless register_action() gets synchronous=; older
+# versions do not accept the keyword at all.
+SYNCHRONOUS_ACTION = (
+    {"synchronous": True}
+    if "synchronous" in inspect.signature(automation.register_action).parameters
+    else {}
+)
 
 CONF_METER_ID = "meter_id"
 CONF_RADIO_ID = "radio_id"
@@ -122,6 +132,7 @@ if MQTTPublishAction is not None:
         "wmbus_meter.send_telegram_with_mqtt",
         MQTTPublishAction,
         TELEGRAM_MQTT_PUBLISH_ACTION_SCHEMA,
+        **SYNCHRONOUS_ACTION,
     )(mqtt_publish_action_to_code)
 else:
 
