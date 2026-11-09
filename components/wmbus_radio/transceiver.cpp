@@ -15,7 +15,8 @@ bool RadioTransceiver::read_in_task(uint8_t *buffer, size_t length, uint32_t off
     if (got > 0) {
       total += got;
     } else {
-      if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1)))
+      // 2 ticks: a 1 tick timeout may expire almost immediately
+      if (!ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2)))
         return false;
     }
   }

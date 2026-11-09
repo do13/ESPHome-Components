@@ -154,6 +154,9 @@ void SX1276::restart_rx() {
   // Clear FIFO
   this->spi_write(0x3F, (uint8_t)(1 << 4));
 
+  // Drop DIO1 notifications from the previous frame not consumed by read
+  ulTaskNotifyTake(pdTRUE, 0);
+
   // Enable RX
   this->spi_write(0x01, (uint8_t)0b101);
   delay(5);
