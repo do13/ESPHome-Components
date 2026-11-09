@@ -2,6 +2,7 @@
 // Protocol code from eegerferenc/esphome-mbus-component (MIT).
 // Telegram decoding delegated to wmbus_common's Meter/createMeter.
 #include "mbus.h"
+#include "esphome/components/wmbus_common/meters.h"
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 

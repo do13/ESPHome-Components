@@ -5,7 +5,12 @@
 #include "esphome/core/component.h"
 #include "esphome/core/automation.h"
 #include "esphome/components/uart/uart.h"
-#include "esphome/components/wmbus_common/meters.h"
+
+// Only a forward declaration here: meters.h pulls in wmbusmeters' util.h, which
+// defines function-like macros such as error() and debug(). This header ends up
+// in esphome.h/main.cpp, where those macros would break later headers
+// (e.g. modbus.h declares a member function error()).
+struct Meter;
 
 #include <functional>
 #include <memory>
