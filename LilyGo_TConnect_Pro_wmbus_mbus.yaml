@@ -101,7 +101,7 @@ wmbus_radio:
 wmbus_common:
   drivers:
     - kamwater     # Kamstrup cold/warm water meters (T1/C1 mode)
-    # - sensostar  # EFE/Sensostar heat meters (also available via wired M-Bus below)
+    # sensostar for the wired M-Bus below is selected automatically via mbus: driver:
 
 # ── wM-Bus Meter: Kamstrup water meter ───────────────────────────────────────
 # Replace meter_id and key with your meter's values.

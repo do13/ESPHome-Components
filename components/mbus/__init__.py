@@ -4,6 +4,8 @@ from esphome.components import uart
 from esphome import automation
 from esphome.const import CONF_ID, CONF_TRIGGER_ID
 
+from ..wmbus_common import validate_driver
+
 DEPENDENCIES = ["uart", "wmbus_common"]
 AUTO_LOAD = ["sensor", "text_sensor"]
 
@@ -20,7 +22,7 @@ CONFIG_SCHEMA = (
         {
             cv.GenerateID(): cv.declare_id(Mbus),
             cv.Optional(CONF_SECONDARY_ADDRESS, default=0xFFFFFFFFFFFFFFFF): cv.hex_int,
-            cv.Required(CONF_DRIVER): cv.string,
+            cv.Required(CONF_DRIVER): validate_driver,
             cv.Optional(CONF_ON_TELEGRAM): automation.validate_automation(
                 {
                     cv.GenerateID(CONF_TRIGGER_ID): cv.declare_id(MbusTelegramTrigger),
