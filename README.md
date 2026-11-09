@@ -13,7 +13,7 @@ This is a fork of [SzczepanLeon/esphome-components](https://github.com/SzczepanL
 
 | Component | Change |
 |---|---|
-| `wmbus_common` | Added `driver_kamwater.cc` — kamwater driver with compact frame D436 fix |
+| `wmbus_common` | Added `driver_kamwater.cpp` — kamwater driver with compact frame D436 fix |
 
 > **CC1101 support:** [version 4](https://github.com/SzczepanLeon/esphome-components/tree/version_4) · [version 3](https://github.com/SzczepanLeon/esphome-components/tree/version_3) · [version 2](https://github.com/SzczepanLeon/esphome-components/tree/version_2)
 
@@ -357,7 +357,7 @@ All wmbusmeters drivers included in `wmbus_common` work for M-Bus as well. Decla
 
 ## wmbus_common — kamwater driver
 
-Added `driver_kamwater.cc` from wmbusmeters upstream with an applied fix for compact frame type D436 (frame parsing regression introduced in wmbusmeters 1.18). The fix is applied directly in `wmbus.cc` (`findFormatBytesFromKnownMeterSignatures()`).
+Added `driver_kamwater.cpp` from wmbusmeters upstream with an applied fix for compact frame type D436 (frame parsing regression introduced in wmbusmeters 1.18). The fix is applied directly in `wmbus.cpp` (`findFormatBytesFromKnownMeterSignatures()`).
 
 To use the kamwater driver, declare it in `wmbus_common`:
 
@@ -366,6 +366,8 @@ wmbus_common:
   drivers:
     - kamwater
 ```
+
+> **Note:** Unlike in wmbusmeters, `kamwater` does not register the aliases `multical21` / `flowiq2200` here, because the upstream drivers `multical21` and `flowiq2200` still exist under these names. Use `type: kamwater` explicitly.
 
 ---
 
@@ -438,6 +440,8 @@ wmbus_radio:
   rf_switch: false      # true if DIO2 controls RF switch
   has_tcxo: true        # false if board has no external TCXO on DIO3
 ```
+
+Long T1 frames (>255 bytes) are streamed from the FIFO (AN1200.53).
 
 Tested on M5Stack Stamp C6LoRa (ESP32-C6).
 

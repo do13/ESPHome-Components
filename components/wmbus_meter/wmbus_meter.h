@@ -2,8 +2,6 @@
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 
-#include "esphome/components/time/real_time_clock.h"
-
 #include "esphome/components/wmbus_common/meters.h"
 #include "esphome/components/wmbus_radio/component.h"
 
@@ -15,6 +13,7 @@ public:
                         std::initializer_list<LinkMode> linkModes);
   void set_radio(wmbus_radio::Radio *radio);
 
+  void setup() override;
   void dump_config() override;
   std::string get_id();
   std::string get_driver();
@@ -28,8 +27,11 @@ public:
 
 protected:
   LinkModeSet link_modes_;
-  time::RealTimeClock *rtc;
   wmbus_radio::Radio *radio;
+
+  // Retained so the component can identify itself when meter is null.
+  std::string meter_id_;
+  std::string driver_name_;
 
   std::shared_ptr<::Meter> meter;
   std::unique_ptr<Telegram> last_telegram;
