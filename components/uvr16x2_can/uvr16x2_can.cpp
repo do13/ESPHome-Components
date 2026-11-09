@@ -165,11 +165,11 @@ void UVR16x2CANComponent::setup() {
       uint8_t  cs  = d[0] & 0xE0u;
       uint16_t idx = static_cast<uint16_t>(d[1]) | (static_cast<uint16_t>(d[2]) << 8);
       uint8_t  sub = d[3];
-      if      (cs == 0x40u) ESP_LOGI("sdo_sniff", "READ  →UVR [0x%03X] idx=0x%04X sub=%d", cobid, idx, sub);
+      if      (cs == 0x40u) ESP_LOGI("sdo_sniff", "READ  →UVR [0x%03lX] idx=0x%04X sub=%d", cobid, idx, sub);
       else if (cs == 0x20u || cs == 0x00u) {
         int32_t v = static_cast<int32_t>(d[4]) | (static_cast<int32_t>(d[5])<<8)
                   | (static_cast<int32_t>(d[6])<<16) | (static_cast<int32_t>(d[7])<<24);
-        ESP_LOGI("sdo_sniff", "WRITE →UVR [0x%03X] idx=0x%04X sub=%d val=%d", cobid, idx, sub, v);
+        ESP_LOGI("sdo_sniff", "WRITE →UVR [0x%03lX] idx=0x%04X sub=%d val=%ld", cobid, idx, sub, (long)v);
       }
     };
     auto sdo_parse_rsp = [this](const std::vector<uint8_t> &d, uint32_t cobid) {
@@ -181,11 +181,11 @@ void UVR16x2CANComponent::setup() {
         uint32_t raw = static_cast<uint32_t>(d[4]) | (static_cast<uint32_t>(d[5])<<8)
                      | (static_cast<uint32_t>(d[6])<<16) | (static_cast<uint32_t>(d[7])<<24);
         if (n > 0) raw &= (1u << ((4u - n) * 8u)) - 1u;
-        ESP_LOGI("sdo_sniff", "RESP  ←UVR [0x%03X] idx=0x%04X sub=%d = %ld [/10=%.1f]",
+        ESP_LOGI("sdo_sniff", "RESP  ←UVR [0x%03lX] idx=0x%04X sub=%d = %ld [/10=%.1f]",
                  cobid, idx, sub, static_cast<long>(static_cast<int32_t>(raw)),
                  static_cast<float>(static_cast<int16_t>(raw)) / 10.0f);
       } else {
-        ESP_LOGI("sdo_sniff", "RESP  ←UVR [0x%03X] idx=0x%04X sub=%d segmented DATA=%02X%02X%02X%02X",
+        ESP_LOGI("sdo_sniff", "RESP  ←UVR [0x%03lX] idx=0x%04X sub=%d segmented DATA=%02X%02X%02X%02X",
                  cobid, idx, sub, d[4], d[5], d[6], d[7]);
       }
     };
@@ -422,12 +422,14 @@ void UVR16x2CANComponent::dump_config() {
                 node_id_, 0x700 + node_id_, 0x180 + node_id_);
   ESP_LOGCONFIG(TAG, "  CMI ID : %d  (HB 0x%03X)", cmi_id_, 0x700 + cmi_id_);
   for (int i = 1; i <= 32; i++) {
-    if (channels_[i])
+    if (channels_[i]) {
       ESP_LOGCONFIG(TAG, "  Analog  %2d: %s", i, channels_[i]->get_name().c_str());
+    }
   }
   for (int i = 1; i <= 32; i++) {
-    if (digital_[i])
+    if (digital_[i]) {
       ESP_LOGCONFIG(TAG, "  Digital %2d: %s", i, digital_[i]->get_name().c_str());
+    }
   }
 }
 
@@ -621,9 +623,10 @@ void UVR16x2CANComponent::on_heartbeat_frame(uint32_t can_id,
   } else {
     last_cmi_hb_ms_ = millis();
   }
-  if (data.size() == 1)
-    ESP_LOGD(TAG, "Heartbeat 0x%03X state=0x%02X (node=%lu)",
+  if (data.size() == 1) {
+    ESP_LOGD(TAG, "Heartbeat 0x%03lX state=0x%02X (node=%lu)",
              can_id, data[0], static_cast<unsigned long>(node_frames_));
+  }
 }
 
 // ── MPDO request ──────────────────────────────────────────────────────────
