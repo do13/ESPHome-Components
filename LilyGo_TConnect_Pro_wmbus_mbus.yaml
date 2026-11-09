@@ -291,7 +291,7 @@ binary_sensor:
     entity_category: diagnostic
     lambda: |-
       if (id(wmbus_last_frame_ms) == 0) return false;
-      return (uint32_t)(millis() - id(wmbus_last_frame_ms)) < 5400000UL;  # 90 min
+      return (uint32_t)(millis() - id(wmbus_last_frame_ms)) < 5400000UL;  // 90 min
 
   - platform: template
     name: "Heat Meter Connected"
@@ -299,7 +299,7 @@ binary_sensor:
     entity_category: diagnostic
     lambda: |-
       if (id(mbus_last_frame_ms) == 0) return false;
-      return (uint32_t)(millis() - id(mbus_last_frame_ms)) < 300000UL;  # 5 min
+      return (uint32_t)(millis() - id(mbus_last_frame_ms)) < 300000UL;  // 5 min
 
 # ── Text Sensors ──────────────────────────────────────────────────────────────
 text_sensor:
