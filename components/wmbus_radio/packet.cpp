@@ -4,6 +4,10 @@
 
 #include "esphome/components/wmbus_common/meters.h"
 #include "esphome/core/helpers.h"
+// ESPHome 2026.11 moved format_hex() and other allocating helpers here
+#if __has_include("esphome/core/alloc_helpers.h")
+#include "esphome/core/alloc_helpers.h"
+#endif
 
 #include "decode3of6.h"
 
